@@ -3,82 +3,193 @@ import anthropic  # Assuming anthropic is a mock or actual package for API handl
 
 from aibridge.llm import LLM
 
-# Dictionary of models with model name as key and cost structure as value (per million tokens)
+# Dictionary of models with model name as key and cost structure as value (per million tokens).
+# Prices from https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-06).
+# Cache reads are no longer a flat 0.1x of input: Fable/Mythos bill 0.025x and
+# Opus 5.5 / Sonnet 5.5 bill 0.05x, so every entry states its own rates.
+# Note: Claude 4.7 and later use a tokenizer that produces roughly 30% more tokens
+# for the same text, so per-token rates alone understate the change in cost.
 anthropic_models = {
-    # ── Latest generation ──────────────────────────────────────────────
+    # ── Current generation ─────────────────────────────────────────────
+    "claude-fable-5-2": {
+        "model_name": "claude-fable-5-2",
+        "cost_structure": {
+            "cost_per_1M_tokens_input": 8.0,
+            "cost_per_1M_tokens_output": 40.0,
+            "cost_per_1M_tokens_cached_input": 0.20,
+            "cost_per_1M_tokens_cache_write_5m": 10.0,
+            "cost_per_1M_tokens_cache_write_1h": 16.0
+        }
+    },
+    "claude-mythos-5-2": {
+        # Limited availability: requires Anthropic verification
+        "model_name": "claude-mythos-5-2",
+        "cost_structure": {
+            "cost_per_1M_tokens_input": 8.0,
+            "cost_per_1M_tokens_output": 40.0,
+            "cost_per_1M_tokens_cached_input": 0.20,
+            "cost_per_1M_tokens_cache_write_5m": 10.0,
+            "cost_per_1M_tokens_cache_write_1h": 16.0
+        }
+    },
+    "claude-opus-5-5": {
+        "model_name": "claude-opus-5-5",
+        "cost_structure": {
+            "cost_per_1M_tokens_input": 4.0,
+            "cost_per_1M_tokens_output": 20.0,
+            "cost_per_1M_tokens_cached_input": 0.20,
+            "cost_per_1M_tokens_cache_write_5m": 5.0,
+            "cost_per_1M_tokens_cache_write_1h": 8.0
+        }
+    },
+    "claude-sonnet-5-5": {
+        "model_name": "claude-sonnet-5-5",
+        "cost_structure": {
+            "cost_per_1M_tokens_input": 2.0,
+            "cost_per_1M_tokens_output": 10.0,
+            "cost_per_1M_tokens_cached_input": 0.10,
+            "cost_per_1M_tokens_cache_write_5m": 2.50,
+            "cost_per_1M_tokens_cache_write_1h": 4.0
+        }
+    },
+    "claude-haiku-5-5": {
+        # Rates apply to prompts up to 100K tokens. Above that Anthropic charges
+        # 0.50 input / 2.50 output / 0.05 cache read / 0.625 and 1.0 cache writes.
+        "model_name": "claude-haiku-5-5",
+        "cost_structure": {
+            "cost_per_1M_tokens_input": 0.10,
+            "cost_per_1M_tokens_output": 0.50,
+            "cost_per_1M_tokens_cached_input": 0.01,
+            "cost_per_1M_tokens_cache_write_5m": 0.125,
+            "cost_per_1M_tokens_cache_write_1h": 0.20
+        }
+    },
+
+    # ── Previous generation ────────────────────────────────────────────
+    "claude-opus-5": {
+        "model_name": "claude-opus-5",
+        "cost_structure": {
+            "cost_per_1M_tokens_input": 5.0,
+            "cost_per_1M_tokens_output": 25.0,
+            "cost_per_1M_tokens_cached_input": 0.50,
+            "cost_per_1M_tokens_cache_write_5m": 6.25,
+            "cost_per_1M_tokens_cache_write_1h": 10.0
+        }
+    },
+    "claude-sonnet-5": {
+        "model_name": "claude-sonnet-5",
+        "cost_structure": {
+            "cost_per_1M_tokens_input": 2.0,
+            "cost_per_1M_tokens_output": 10.0,
+            "cost_per_1M_tokens_cached_input": 0.20,
+            "cost_per_1M_tokens_cache_write_5m": 2.50,
+            "cost_per_1M_tokens_cache_write_1h": 4.0
+        }
+    },
     "claude-opus-4-8": {
         "model_name": "claude-opus-4-8",
         "cost_structure": {
             "cost_per_1M_tokens_input": 5.0,
-            "cost_per_1M_tokens_output": 25.0
+            "cost_per_1M_tokens_output": 25.0,
+            "cost_per_1M_tokens_cached_input": 0.50,
+            "cost_per_1M_tokens_cache_write_5m": 6.25,
+            "cost_per_1M_tokens_cache_write_1h": 10.0
         }
     },
     "claude-opus-4-7": {
         "model_name": "claude-opus-4-7",
         "cost_structure": {
             "cost_per_1M_tokens_input": 5.0,
-            "cost_per_1M_tokens_output": 25.0
+            "cost_per_1M_tokens_output": 25.0,
+            "cost_per_1M_tokens_cached_input": 0.50,
+            "cost_per_1M_tokens_cache_write_5m": 6.25,
+            "cost_per_1M_tokens_cache_write_1h": 10.0
         }
     },
     "claude-opus-4-6": {
         "model_name": "claude-opus-4-6",
         "cost_structure": {
             "cost_per_1M_tokens_input": 5.0,
-            "cost_per_1M_tokens_output": 25.0
+            "cost_per_1M_tokens_output": 25.0,
+            "cost_per_1M_tokens_cached_input": 0.50,
+            "cost_per_1M_tokens_cache_write_5m": 6.25,
+            "cost_per_1M_tokens_cache_write_1h": 10.0
         }
     },
     "claude-sonnet-4-6": {
         "model_name": "claude-sonnet-4-6",
         "cost_structure": {
             "cost_per_1M_tokens_input": 3.0,
-            "cost_per_1M_tokens_output": 15.0
+            "cost_per_1M_tokens_output": 15.0,
+            "cost_per_1M_tokens_cached_input": 0.30,
+            "cost_per_1M_tokens_cache_write_5m": 3.75,
+            "cost_per_1M_tokens_cache_write_1h": 6.0
         }
     },
     "claude-haiku-4-5": {
         "model_name": "claude-haiku-4-5",
         "cost_structure": {
             "cost_per_1M_tokens_input": 1.0,
-            "cost_per_1M_tokens_output": 5.0
+            "cost_per_1M_tokens_output": 5.0,
+            "cost_per_1M_tokens_cached_input": 0.10,
+            "cost_per_1M_tokens_cache_write_5m": 1.25,
+            "cost_per_1M_tokens_cache_write_1h": 2.0
         }
     },
-
-    # ── Previous generation (still available) ──────────────────────────
     "claude-opus-4-5": {
         "model_name": "claude-opus-4-5",
         "cost_structure": {
             "cost_per_1M_tokens_input": 5.0,
-            "cost_per_1M_tokens_output": 25.0
+            "cost_per_1M_tokens_output": 25.0,
+            "cost_per_1M_tokens_cached_input": 0.50,
+            "cost_per_1M_tokens_cache_write_5m": 6.25,
+            "cost_per_1M_tokens_cache_write_1h": 10.0
         }
     },
+
+    # ── Retired on the Claude API (may still run on Bedrock or Vertex) ──
     "claude-sonnet-4-5": {
         "model_name": "claude-sonnet-4-5",
         "cost_structure": {
             "cost_per_1M_tokens_input": 3.0,
-            "cost_per_1M_tokens_output": 15.0
+            "cost_per_1M_tokens_output": 15.0,
+            "cost_per_1M_tokens_cached_input": 0.30,
+            "cost_per_1M_tokens_cache_write_5m": 3.75,
+            "cost_per_1M_tokens_cache_write_1h": 6.0
         }
     },
     "claude-opus-4-1": {
         "model_name": "claude-opus-4-1",
         "cost_structure": {
             "cost_per_1M_tokens_input": 15.0,
-            "cost_per_1M_tokens_output": 75.0
+            "cost_per_1M_tokens_output": 75.0,
+            "cost_per_1M_tokens_cached_input": 1.50,
+            "cost_per_1M_tokens_cache_write_5m": 18.75,
+            "cost_per_1M_tokens_cache_write_1h": 30.0
         }
     },
     "claude-sonnet-4-0": {
         "model_name": "claude-sonnet-4-0",
         "cost_structure": {
             "cost_per_1M_tokens_input": 3.0,
-            "cost_per_1M_tokens_output": 15.0
+            "cost_per_1M_tokens_output": 15.0,
+            "cost_per_1M_tokens_cached_input": 0.30,
+            "cost_per_1M_tokens_cache_write_5m": 3.75,
+            "cost_per_1M_tokens_cache_write_1h": 6.0
         }
     },
     "claude-opus-4-0": {
         "model_name": "claude-opus-4-0",
         "cost_structure": {
             "cost_per_1M_tokens_input": 15.0,
-            "cost_per_1M_tokens_output": 75.0
+            "cost_per_1M_tokens_output": 75.0,
+            "cost_per_1M_tokens_cached_input": 1.50,
+            "cost_per_1M_tokens_cache_write_5m": 18.75,
+            "cost_per_1M_tokens_cache_write_1h": 30.0
         }
     },
     "claude-3.5-haiku": {
+        # No longer on Anthropic's pricing page; last recorded rates
         "model_name": "claude-3-5-haiku-latest",
         "cost_structure": {
             "cost_per_1M_tokens_input": 0.8,
@@ -156,10 +267,20 @@ class AnthropicClient(LLM):
         self.client = anthropic.Anthropic(api_key=api_key)
         self.call_timestamps = []
 
-        # Anthropic-specific cache counters (separate from base class cached counter
-        # because Anthropic has two tiers: creation at 1.25x and read at 0.1x)
+        # Anthropic-specific cache counters (separate from the base class cached
+        # counter because Anthropic prices cache writes and cache reads differently)
         self.token_counter_cache_creation = 0
         self.token_counter_cache_read = 0
+
+        # Cache write rates, when the cost structure states them. Writes default to
+        # the 5-minute TTL, which is what this client requests.
+        cost_structure = cost_structure or {}
+        self.cost_per_1M_tokens_cache_write_5m = cost_structure.get("cost_per_1M_tokens_cache_write_5m")
+        self.cost_per_1M_tokens_cache_write_1h = cost_structure.get("cost_per_1M_tokens_cache_write_1h")
+
+        # Fallback for cost structures without a stated cache read rate. Current
+        # models range from 0.025x to 0.1x and carry their own rate.
+        self._cached_input_cost_multiplier = 0.1
 
     def get_completion(self, prompt):
         """
@@ -281,16 +402,25 @@ class AnthropicClient(LLM):
         return result
 
     def get_cost(self):
-        """Anthropic cache pricing: creation at 1.25x, read at 0.1x base input rate."""
+        """
+        Anthropic bills cache writes and cache reads at their own rates. Models in
+        anthropic_models state both; for hand-built cost structures this falls back
+        to Anthropic's long-standing defaults of 1.25x input for a 5-minute write
+        and 0.1x input for a read.
+        """
         if self.cost_per_1M_tokens_input is None or self.cost_per_1M_tokens_output is None:
             return 0.0
         rate_in = self.cost_per_1M_tokens_input / 1_000_000
         rate_out = self.cost_per_1M_tokens_output / 1_000_000
+        rate_write = (self.cost_per_1M_tokens_cache_write_5m / 1_000_000
+                      if self.cost_per_1M_tokens_cache_write_5m is not None
+                      else rate_in * 1.25)
+        rate_read = self.get_cached_input_rate() / 1_000_000
         regular_input = self.token_counter_input - self.token_counter_input_cached \
                         - self.token_counter_cache_creation
         input_cost = (regular_input * rate_in) + \
-                     (self.token_counter_cache_creation * rate_in * 1.25) + \
-                     (self.token_counter_cache_read * rate_in * 0.10)
+                     (self.token_counter_cache_creation * rate_write) + \
+                     (self.token_counter_cache_read * rate_read)
         output_cost = self.token_counter_output * rate_out
         return input_cost + output_cost
 

@@ -12,9 +12,11 @@ class LLM(ABC):
                 raise ValueError("Cost structure must be a dictionary with 'cost_per_1M_tokens_input' and 'cost_per_1M_tokens_output' keys.")
             self.cost_per_1M_tokens_input = cost_structure["cost_per_1M_tokens_input"]
             self.cost_per_1M_tokens_output = cost_structure["cost_per_1M_tokens_output"]
+            self.cost_per_1M_tokens_cached_input = cost_structure.get("cost_per_1M_tokens_cached_input")
         else:
             self.cost_per_1M_tokens_input = None
             self.cost_per_1M_tokens_output = None
+            self.cost_per_1M_tokens_cached_input = None
 
         # Initialize token counters
         self.token_counter_input = 0
@@ -22,9 +24,11 @@ class LLM(ABC):
         self.token_counter_thinking = 0
         self.token_counter_input_cached = 0
 
-        # Subclasses can override to apply a discount for cached input tokens.
-        # OpenAI uses 0.5 (50% discount). Anthropic overrides get_cost() directly
-        # because it has two cache tiers (creation at 1.25x, read at 0.1x).
+        # Fallback discount for cost structures that don't state a cached-input
+        # rate. Cached rates are no longer a fixed fraction of the input rate
+        # (OpenAI charges 0.1x on GPT-5/6 but 0.5x on GPT-4o), so catalog entries
+        # carry cost_per_1M_tokens_cached_input and this is only used for
+        # hand-built cost structures.
         self._cached_input_cost_multiplier = 1.0
 
     @abstractmethod
@@ -60,13 +64,23 @@ class LLM(ABC):
         result["total"] = self.token_counter_input + self.token_counter_output
         return result
 
+    def get_cached_input_rate(self):
+        """
+        Price per 1M cached input tokens: the model's own rate when the cost
+        structure states one, otherwise the provider's fallback multiplier.
+        """
+        if self.cost_per_1M_tokens_input is None:
+            return None
+        if self.cost_per_1M_tokens_cached_input is not None:
+            return self.cost_per_1M_tokens_cached_input
+        return self.cost_per_1M_tokens_input * self._cached_input_cost_multiplier
+
     def get_cost(self):
         if self.cost_per_1M_tokens_input is None or self.cost_per_1M_tokens_output is None:
             return 0.0
         non_cached = self.token_counter_input - self.token_counter_input_cached
         input_cost = (non_cached * self.cost_per_1M_tokens_input / 1_000_000) + \
-                     (self.token_counter_input_cached * self.cost_per_1M_tokens_input
-                      * self._cached_input_cost_multiplier / 1_000_000)
+                     (self.token_counter_input_cached * self.get_cached_input_rate() / 1_000_000)
         output_cost = self.token_counter_output * self.cost_per_1M_tokens_output / 1_000_000
         return input_cost + output_cost
 
